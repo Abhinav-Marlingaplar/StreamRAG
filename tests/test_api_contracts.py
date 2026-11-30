@@ -246,9 +246,14 @@ def test_events_pipeline_returns_503_when_database_is_unavailable(monkeypatch):
 	assert "Database unavailable while reading the event pipeline" in response.json()["detail"]
 
 
+class _EmptyScalars(list):
+	def all(self):
+		return []
+
+
 class _EmptyPipelineSession:
 	def scalars(self, *_args, **_kwargs):
-		return []
+		return _EmptyScalars()
 
 	def scalar(self, *_args, **_kwargs):
 		return 0

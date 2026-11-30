@@ -68,6 +68,7 @@ docker compose -f infrastructure/docker-compose.yml up -d
 
 ```bash
 cd backend
+cp .env.example .env   # Windows PowerShell: Copy-Item .env.example .env — then set JWT_SECRET and GROQ_API_KEY
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload

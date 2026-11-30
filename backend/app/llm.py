@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import re
 import time
 
 from .config import GROQ_API_KEY, GROQ_MODEL
+
+LOGGER = logging.getLogger(__name__)
 
 
 class LLMGenerationError(RuntimeError):
@@ -53,11 +56,17 @@ def generate(prompt: str) -> str:
             content = completion.choices[0].message.content
             if not content:
                 raise LLMGenerationError("LLM returned an empty response")
-            return content.strip()
+            return content.strip().replace("\u2011", "-")
         except LLMGenerationError:
             raise
         except Exception as exc:
             last_error = exc
+            LOGGER.warning(
+                "Groq call failed (attempt %s/2): %s status=%s",
+                attempt,
+                type(exc).__name__,
+                getattr(exc, "status_code", None),
+            )
             if attempt == 2:
                 break
             time.sleep(0.5)
