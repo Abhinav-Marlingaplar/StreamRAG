@@ -1,150 +1,181 @@
 # StreamRAG
 
-StreamRAG is a **real-time temporal RAG** project for incident operations data.
+**Real-time Temporal RAG for incident operations data.**
 
-The product strategy is intentionally split into two parts:
+StreamRAG is a full-stack system that ingests continuously streaming operational incidents through Kafka, preserves how each incident evolves over time with deterministic temporal versioning in PostgreSQL, and answers natural-language questions — both "what is true now" and "what was true at a given time" — using semantic + temporal-aware evidence retrieval (TAR) and citation-grounded LLM generation.
 
-1. **Core product (local-first):** full system runs locally on a developer machine (frontend + backend + Kafka + PostgreSQL + worker + simulator).
-2. **Public showcase (deployed):** a premium SaaS-style landing page that explains the concept, architecture, demo flow, and setup instructions, with a demo video.
-
----
-
-## What this project demonstrates
-
-- Event-driven ingestion with Kafka
-- Deterministic temporal versioning in PostgreSQL
-- Temporal-Aware Adaptive Retrieval (TAR) with dynamic gating on top of pgvector
-- RAG answers with citations and historical “as-of” correctness
-- Practical, reproducible local setup for reviewers and users
-- Cohesive four-surface UX: Overview (health), Event Stream (live pipeline, per-event inspection), Intelligence (temporal queries with evidence), and Event Simulator
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Kafka](https://img.shields.io/badge/Apache%20Kafka-231F20?logo=apachekafka&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![pgvector](https://img.shields.io/badge/pgvector-vector%20search-4169E1)
+![Docker](https://img.shields.io/badge/Docker%20Compose-local%20infra-2496ED?logo=docker&logoColor=white)
 
 ---
 
-## Current implementation status (Nov 2026)
+## Overview
 
-- ✅ Local-first runtime is operational (frontend, backend, Kafka, PostgreSQL, worker, simulator).
-- ✅ Premium-style landing page and core app UI surfaces are implemented.
-- ✅ TAR + Dynamic Gating retrieval is implemented in query flow:
-  - query classification signals (`St`)
-  - semantic confidence (`Sr`)
-  - adaptive tier score (`Sc`) selecting `K` and `alpha`
-  - TAR scoring with recency decay (`lambda`)
-- ✅ Query responses now expose retrieval diagnostics and citation-level TAR scores for demos.
-- 🟡 Remaining closure work is mostly packaging/delivery:
-  - evaluation report generation
-  - deployed showcase page publish
-  - final clean-machine smoke run + interview demo rehearsal
+Traditional RAG systems treat knowledge as a static snapshot. In operations environments, incident state changes continuously — an alert evolves from "investigating" to "root cause identified" to "resolved" within minutes. StreamRAG is built to answer questions correctly against that evolving timeline, not just the latest snapshot.
+
+The project runs entirely locally (frontend, backend API, Kafka, PostgreSQL, and the ingestion worker) and is paired with a separate, deployable marketing landing page that explains the concept, architecture, and setup for visitors.
 
 ---
 
-## Repository structure
+## Key Features
 
-```text
-frontend/         # React app (local product UI + deployable marketing site assets/pages)
-backend/          # FastAPI app (auth, query, timeline, events, simulator APIs)
-simulator/        # Demo scenario + producer helpers
-infrastructure/   # Docker Compose for Kafka + PostgreSQL (pgvector)
-docs/             # PRD, architecture, design, implementation tasks
-tests/            # Automated tests (temporal logic is highest priority)
+- **Event-driven ingestion** — incidents are published to Kafka and consumed asynchronously by a dedicated worker.
+- **Deterministic temporal versioning** — every incident update is stored as a new `knowledge_versions` row with an explicit validity window (`valid_from` / `valid_to`), so current and historical truth never get conflated.
+- **Idempotent, fault-tolerant processing** — duplicate events are skipped by `event_id`, malformed events are logged and skipped without stopping the consumer, and transient DB/embedding failures are retried with backoff.
+- **Temporal-Aware Adaptive Retrieval (TAR)** — ranks evidence using a blended score of semantic similarity and recency decay (`score = α · cosine_similarity + (1-α) · e^(-λΔt)`), with dynamic gating that adjusts retrieval depth (`K`) and the similarity/recency weighting (`α`) based on how time-sensitive a query appears to be.
+- **Causally-correct historical queries** — "as-of" queries only ever consider evidence with `event_time <= query_time`.
+- **Evidence-grounded answers with citations** — every generated answer links back to the specific incident versions used to produce it, including semantic score, recency score, and final TAR score per citation.
+- **LLM generation with graceful fallback** — uses Groq for answer composition when configured; falls back to a deterministic status summary (never a fabricated answer) if no API key is set or the call fails.
+- **CSV-driven event simulator** — a producer script and in-app controls stream a 100-incident realistic dataset into Kafka at a configurable interval, with start/stop/replay controls, for live demonstration.
+- **JWT authentication** protecting all application API routes.
+
+---
+
+## Architecture & Data Flow
+
+```
+                          ┌─────────────────────────┐
+  CSV dataset  ─────────▶ │   Event Simulator        │
+  (or custom event)       │ (producer / API route)   │
+                          └────────────┬────────────┘
+                                       │ publish
+                                       ▼
+                          ┌─────────────────────────┐
+                          │   Kafka                  │
+                          │   topic: operations-events│
+                          └────────────┬────────────┘
+                                       │ consume
+                                       ▼
+                          ┌─────────────────────────┐
+                          │  Ingestion Worker         │
+                          │  (aiokafka consumer)      │
+                          │  • idempotency check      │
+                          │  • temporal versioning     │
+                          │  • embedding generation    │
+                          └────────────┬────────────┘
+                                       │ write
+                                       ▼
+                          ┌─────────────────────────┐
+                          │ PostgreSQL + pgvector     │
+                          │ • raw_events (append-only)│
+                          │ • knowledge_versions      │
+                          │   (temporal truth table)  │
+                          └────────────┬────────────┘
+                                       │ read
+                                       ▼
+                          ┌─────────────────────────┐
+                          │ FastAPI Query Pipeline    │
+                          │ • embed query             │
+                          │ • semantic candidate search│
+                          │ • TAR scoring + dynamic   │
+                          │   gating                  │
+                          │ • causal filter (≤ as_of) │
+                          │ • LLM answer generation   │
+                          └────────────┬────────────┘
+                                       │ JSON (answer + citations)
+                                       ▼
+                          ┌─────────────────────────┐
+                          │ React Frontend            │
+                          │ Overview · Event Stream ·  │
+                          │ Intelligence · Simulator   │
+                          └─────────────────────────┘
 ```
 
+A separate, statically deployable **landing page** (same frontend codebase, public route) explains this architecture and links to the GitHub repository — it does not run or depend on the live pipeline.
+
 ---
 
-## Local quick start (target workflow)
+## Technology Stack
 
-### Prerequisites
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, Vite, Tailwind CSS, React Router, Axios, GSAP (scroll/interaction animation) |
+| Backend API | FastAPI, Pydantic, Uvicorn |
+| Authentication | JWT (PyJWT) + bcrypt password hashing |
+| Streaming | Apache Kafka, aiokafka (async producer/consumer) |
+| Database | PostgreSQL, SQLAlchemy ORM, Alembic migrations |
+| Vector search | pgvector |
+| Embeddings | Sentence Transformers (`all-MiniLM-L6-v2`) |
+| LLM generation | Groq API (optional, with deterministic fallback) |
+| Local infrastructure | Docker Compose (Kafka + PostgreSQL/pgvector) |
+| Testing | Pytest, FastAPI `TestClient` (httpx) |
+
+---
+
+## Prerequisites
 
 - Python 3.11+
 - Node.js 20+
-- Docker Desktop
+- Docker Desktop (for Kafka and PostgreSQL via Docker Compose)
 
-### 1) Start infrastructure
+## Installation
+
+```bash
+git clone https://github.com/Abhinav-Marlingaplar/StreamRAG.git
+cd StreamRAG
+```
+
+**1. Start infrastructure**
 
 ```bash
 docker compose -f infrastructure/docker-compose.yml up -d
 ```
 
-### 2) Backend setup
+**2. Backend API**
 
 ```bash
 cd backend
-cp .env.example .env   # Windows PowerShell: Copy-Item .env.example .env — then set JWT_SECRET and GROQ_API_KEY
+cp .env.example .env   # Windows: Copy-Item .env.example .env
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-### 3) Run ingestion worker
+**3. Ingestion worker** (separate terminal)
 
 ```bash
 cd backend
 python -m app.kafka.consumer
 ```
 
-### 4) Frontend setup
+**4. Frontend** (separate terminal)
 
 ```bash
 cd frontend
 npm install
-# optional: copy .env.example to .env and set GitHub/demo URLs
 npm run dev
 ```
 
-### 5) Publish demo events
-
-Use the simulator API from the app UI or run:
-
-```bash
-cd simulator
-python producer.py
-```
-
-For interview demos (stream one event every few seconds from a larger CSV dataset):
+**5. Stream sample incidents** (separate terminal, optional — or use the in-app Simulator)
 
 ```bash
 cd simulator
 python producer.py --mode csv --interval-seconds 2.5 --csv-path operational_events.csv
 ```
 
-`operational_events.csv` includes 100 realistic incident lifecycles (300 events total).
+The frontend runs at `http://localhost:5173`, the API at `http://localhost:8000`.
 
-To continuously replay the dataset:
+Run the test suite from the repository root with:
 
 ```bash
-python producer.py --mode csv --interval-seconds 2.5 --csv-path operational_events.csv --loop
+pytest tests/test_api_contracts.py tests/test_temporal.py
 ```
 
 ---
 
-## Deployment policy
+## Screenshots
 
-- **Deployed:** Landing page only (concept + architecture + demo video + setup guide).
-- **Not deployed for MVP:** Kafka, PostgreSQL, worker, backend API, and local product runtime.
-- **Distribution model:** Users clone from GitHub and run locally.
-
-### Frontend environment variables
-
-- `VITE_API_BASE_URL` (default: `http://localhost:8000`)
-- `VITE_GITHUB_URL` (used by landing page CTA)
-- `VITE_DEMO_VIDEO_URL` (embed URL for demo section; optional)
-
-### Backend TAR environment variables
-
-Set in `backend/.env` (see `backend/.env.example`):
-
-- `TAR_LAMBDA_PER_MINUTE` (default `0.02`)
-- `TAR_GAMMA` (default `0.5`)
-- `TAR_PRELIM_K` (default `5`)
-- `TAR_HIGH_THRESHOLD` / `TAR_LOW_THRESHOLD` (defaults `0.65` / `0.35`)
-- `TAR_TIER_HIGH_K`, `TAR_TIER_MID_K`, `TAR_TIER_LOW_K` (defaults `1`, `3`, `5`)
-- `TAR_TIER_HIGH_ALPHA`, `TAR_TIER_MID_ALPHA`, `TAR_TIER_LOW_ALPHA` (defaults `0.455`, `0.65`, `0.91`)
+> Screenshots have not yet been added to this repository. Once available, they will be placed here to showcase the Overview, Intelligence query workspace, and Event Simulator views.
 
 ---
 
-## Documentation map
+## License & Author
 
-- Product scope: `docs/PRD.md`
-- System architecture: `docs/ARCHITECTURE.md`
-- Detailed design/contracts: `docs/DESIGN.md`
-- Build plan and execution checklist: `docs/TASKS.md`
-- Copilot contribution rules: `rules.md`
+This repository does not currently include a `LICENSE` file; all rights are reserved by the author until one is added.
+
+**Author:** [Abhinav Marlingaplar](https://github.com/Abhinav-Marlingaplar)
