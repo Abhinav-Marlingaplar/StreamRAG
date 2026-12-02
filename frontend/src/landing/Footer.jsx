@@ -19,12 +19,14 @@ export default function Footer({ reducedMotion }) {
 							<Icon name="github" />
 							Star on GitHub
 						</a>
-						<a
-							className="lp-btn lp-btn-ghost"
-							href={appUrl}
-						>
-							Open the app
-						</a>
+						{appUrl && (
+							<a
+								className="lp-btn lp-btn-ghost"
+								href={appUrl}
+							>
+								Open the app
+							</a>
+						)}
 					</div>
 				</div>
 
@@ -77,7 +79,9 @@ export default function Footer({ reducedMotion }) {
 								size={13}
 							/>
 						</a>
-						<a href={appUrl}>Open the app</a>
+						{appUrl && (
+							<a href={appUrl}>Open the app</a>
+						)}
 						<a
 							href={`${githubUrl}#readme`}
 							rel="noreferrer"

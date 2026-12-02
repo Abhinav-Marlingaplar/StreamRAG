@@ -102,12 +102,14 @@ export default function Nav({ activeSection, reducedMotion }) {
 							size={18}
 						/>
 					</a>
-					<a
-						className="lp-btn lp-btn-primary lp-btn-sm"
-						href={appUrl}
-					>
-						Open app
-					</a>
+					{appUrl && (
+						<a
+							className="lp-btn lp-btn-primary lp-btn-sm"
+							href={appUrl}
+						>
+							Open app
+						</a>
+					)}
 				</div>
 
 				<button
@@ -151,13 +153,15 @@ export default function Nav({ activeSection, reducedMotion }) {
 						<Icon name="github" />
 						GitHub
 					</a>
-					<a
-						className="lp-btn lp-btn-primary"
-						href={appUrl}
-						tabIndex={menuOpen ? 0 : -1}
-					>
-						Open app
-					</a>
+					{appUrl && (
+						<a
+							className="lp-btn lp-btn-primary"
+							href={appUrl}
+							tabIndex={menuOpen ? 0 : -1}
+						>
+							Open app
+						</a>
+					)}
 				</div>
 			</div>
 		</header>

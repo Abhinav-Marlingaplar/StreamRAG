@@ -3,7 +3,9 @@ export const REPO_URL = "https://github.com/Abhinav-Marlingaplar/StreamRAG";
 const configuredGithubUrl = import.meta.env.VITE_GITHUB_URL;
 export const githubUrl =
 	configuredGithubUrl && !configuredGithubUrl.includes("your-org") ? configuredGithubUrl : REPO_URL;
-export const appUrl = import.meta.env.VITE_APP_URL || "/login";
+export const appUrl =
+    import.meta.env.VITE_APP_URL ||
+    (import.meta.env.DEV ? "/login" : "");
 export const demoVideoUrl = import.meta.env.VITE_DEMO_VIDEO_URL || "";
 
 export const navSections = [

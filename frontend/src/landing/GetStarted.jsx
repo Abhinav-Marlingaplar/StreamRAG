@@ -73,13 +73,15 @@ export default function GetStarted() {
 							<Icon name="github" />
 							View on GitHub
 						</a>
-						<a
-							className="lp-btn lp-btn-ghost"
-							href={appUrl}
-						>
-							Open the app
-							<Icon name="arrow-right" />
-						</a>
+						{appUrl && (
+							<a
+								className="lp-btn lp-btn-ghost"
+								href={appUrl}
+							>
+								Open the app
+								<Icon name="arrow-right" />
+							</a>
+						)}
 					</div>
 					<dl
 						className="lp-start-facts"
